@@ -1,0 +1,31 @@
+cat > .gitignore <<'EOF'
+# Python
+__pycache__/
+*.py[cod]
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Model weights
+*.pt
+*.pth
+*.onnx
+
+# Videos and datasets
+data/videos/
+data/captures/
+fine_tuning/data/
+
+# Training outputs
+runs/
+wandb/
+
+# System files
+.DS_Store
+Thumbs.db
+EOF
