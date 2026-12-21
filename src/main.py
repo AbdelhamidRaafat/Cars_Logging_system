@@ -10,6 +10,7 @@ import cv2
 from video.video_reader import VideoReader
 from detection.plate_detector import PlateDetector
 from monitoring.roi_manager import ROIManager
+from ocr.paddle_ocr import PlateOCR
 from utils.image_utils import crop_plate
 
 from config.config import (
@@ -33,6 +34,11 @@ def main():
     )
 
     roi = ROIManager(MONITORING_AREA)
+
+    ocr = PlateOCR(
+        lang="en",
+        device="gpu:0"
+    )
 
     # 2. Prepare output directories
     OUTPUT_PLATE.parent.mkdir(parents=True, exist_ok=True)
@@ -64,6 +70,9 @@ def main():
     total_detections = 0
     accepted_detections = 0
     saved_crops = 0
+    successful_ocr = 0
+
+    last_plate_text = ""
 
     try:
 
@@ -101,14 +110,32 @@ def main():
                 if plate_crop is None or plate_crop.size == 0:
                     continue
 
-                # 8. Save the latest accepted plate
+                # 8. Run OCR on the plate crop
+                ocr_result = ocr.recognize(plate_crop)
+
+                plate_text = ocr_result["text"]
+                plate_confidence = ocr_result["confidence"]
+
+                if plate_text:
+                    successful_ocr += 1
+                    last_plate_text = plate_text
+
+                # 9. Save the latest accepted plate
                 success = cv2.imwrite(
-                    str(OUTPUT_PLATE),
-                    plate_crop
-                )
+                str(OUTPUT_PLATE),
+                plate_crop
+            )
 
                 if success:
                     saved_crops += 1
+
+                    # Save recognized text beside the plate image
+                    output_text = OUTPUT_PLATE.with_suffix(".txt")
+
+                    output_text.write_text(
+                        plate_text,
+                        encoding="utf-8"
+                    )
 
                 # Keep accepted detection for video annotation
                 accepted_frame_detections.append({
@@ -116,7 +143,14 @@ def main():
                     "confidence": confidence
                 })
 
-            # 9. Draw accepted detections
+                # Print OCR result for this detection
+                print(
+                    f"Frame {frame_count} | "
+                    f"Plate: {plate_text or 'Not recognized'} | "
+                    f"OCR confidence: {plate_confidence:.3f}"
+                )
+
+            # 10. Draw accepted detections
             output_frame = detector.draw_detections(
                 frame.copy(),
                 accepted_frame_detections
@@ -136,7 +170,17 @@ def main():
                 2
             )
 
-            # 10. Write annotated frame
+            cv2.putText(
+                output_frame,
+                f"Last plate: {last_plate_text or 'N/A'}",
+                (20, 70),
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.7,
+                (0, 255, 0),
+                2
+            )
+
+            # 11. Write annotated frame
             writer.write(output_frame)
 
             # Progress report
@@ -145,19 +189,22 @@ def main():
                     f"Processed: {frame_count}/{video.total_frames} | "
                     f"YOLO detections: {total_detections} | "
                     f"Accepted: {accepted_detections} | "
-                    f"Saved crops: {saved_crops}"
+                    f"Saved crops: {saved_crops} | "
+                    f"Successful OCR: {successful_ocr}"
                 )
 
     finally:
         video.release()
         writer.release()
 
-    # 11. Final report
+    # 12. Final report
     print("\n========== PROCESSING COMPLETE ==========")
     print(f"Frames processed: {frame_count}")
     print(f"Total YOLO detections: {total_detections}")
     print(f"Accepted detections: {accepted_detections}")
     print(f"Saved plate crops: {saved_crops}")
+    print(f"Successful OCR results: {successful_ocr}")
+    print(f"Last recognized plate: {last_plate_text}")
     print(f"Latest plate: {OUTPUT_PLATE}")
     print(f"Annotated video: {OUTPUT_VIDEO}")
 
