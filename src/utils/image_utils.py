@@ -1,32 +1,24 @@
 
-def crop_plate(frame, bbox):
+def crop_plate(frame, bbox, horizontal_padding=0.30, vertical_padding=0.10):
     """
-    Extract a license plate from a video frame.
-
-    Args:
-        frame: Original video frame.
-        bbox: (x1, y1, x2, y2) bounding box.
-
-    Returns:
-        Cropped plate image, or None if invalid.
+    Crop a license plate with additional horizontal and vertical padding.
     """
-
     height, width = frame.shape[:2]
 
     x1, y1, x2, y2 = map(int, bbox)
 
-    # Keep coordinates inside image boundaries
-    x1 = max(0, min(x1, width))
-    y1 = max(0, min(y1, height))
-    x2 = max(0, min(x2, width))
-    y2 = max(0, min(y2, height))
+    box_width = x2 - x1
+    box_height = y2 - y1
+
+    pad_x = int(box_width * horizontal_padding)
+    pad_y = int(box_height * vertical_padding)
+
+    x1 = max(0, x1 - pad_x)
+    y1 = max(0, y1 - pad_y)
+    x2 = min(width, x2 + pad_x)
+    y2 = min(height, y2 + pad_y)
 
     if x2 <= x1 or y2 <= y1:
         return None
 
-    cropped = frame[y1:y2, x1:x2].copy()
-
-    if cropped.size == 0:
-        return None
-
-    return cropped
+    return frame[y1:y2, x1:x2].copy()
