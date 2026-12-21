@@ -15,7 +15,7 @@ OUTPUT_PLATE = CAPTURES_DIR / "plate.jpg"
 OUTPUT_VIDEO = CAPTURES_DIR / "annotated_video.mp4"
 
 # Monitoring area: (x1, y1, x2, y2)
-MONITORING_AREA = (50, 350, 620, 550)
+MONITORING_AREA = (50, 410, 620, 490)
 
 # Detection settings
 CONFIDENCE_THRESHOLD = 0.40
