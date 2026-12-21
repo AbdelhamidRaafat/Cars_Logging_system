@@ -1,3 +1,4 @@
+
 import sys
 from pathlib import Path
 
@@ -37,12 +38,11 @@ def main():
     OUTPUT_PLATE.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT_VIDEO.parent.mkdir(parents=True, exist_ok=True)
 
-    x1, y1, x2, y2 = MONITORING_AREA
-
     print(f"Monitoring area: {MONITORING_AREA}")
-    print(f"Output image: {OUTPUT_PLATE}")
+    print(f"Output plate: {OUTPUT_PLATE}")
+    print(f"Output video: {OUTPUT_VIDEO}")
 
-    # Remove previous crop
+    # Remove previous plate image
     if OUTPUT_PLATE.exists():
         OUTPUT_PLATE.unlink()
 
@@ -62,12 +62,14 @@ def main():
 
     frame_count = 0
     total_detections = 0
-    saved_count = 0
+    accepted_detections = 0
+    saved_crops = 0
 
     try:
+
         while True:
 
-            # Read frame
+            # 4. Read frame
             frame = video.read_frame()
 
             if frame is None:
@@ -75,92 +77,55 @@ def main():
 
             frame_count += 1
 
-            # Crop monitoring area
-            roi_frame = frame[y1:y2, x1:x2]
-
-            if roi_frame.size == 0:
-                raise ValueError("Invalid monitoring area.")
-
-            # Detect plates inside ROI only
-            detections = detector.detect(roi_frame)
-
-            debug_roi = roi_frame.copy()
-
-            for detection in detections:
-                rx1, ry1, rx2, ry2 = detection["bbox"]
-
-                cv2.rectangle(
-                    debug_roi,
-                    (rx1, ry1),
-                    (rx2, ry2),
-                    (0, 255, 0),
-                    2
-                )
-
-            debug_path = PROJECT_ROOT / "debug_roi.jpg"
-            cv2.imwrite(str(debug_path), debug_roi)
+            # 5. Detect plates on the COMPLETE frame
+            detections = detector.detect(frame)
 
             total_detections += len(detections)
 
-            full_frame_detections = []
+            accepted_frame_detections = []
 
             for detection in detections:
 
-                rx1, ry1, rx2, ry2 = detection["bbox"]
-
-                # Convert ROI coordinates to original frame coordinates
-                bbox = (
-                    rx1 + x1,
-                    ry1 + y1,
-                    rx2 + x1,
-                    ry2 + y1
-                )
-
+                bbox = detection["bbox"]
                 confidence = detection["confidence"]
 
-                print("YOLO bbox:", detection["bbox"])
-                print("Full-frame bbox:", bbox)
-
-                # Debug: crop using YOLO's exact bounding box
-                debug_crop = frame[
-                    bbox[1]:bbox[3],
-                    bbox[0]:bbox[2]
-                ]
-
-                debug_path = PROJECT_ROOT / "debug_crop.jpg"
-
-                success = cv2.imwrite(str(debug_path), debug_crop)
-
-                print("Debug image saved:", success)
-                print("Debug path:", debug_path)
-
-                # Normal crop with padding
-                plate_crop = crop_plate(frame, bbox)
-
-                if plate_crop is None:
+                # 6. Accept only detections inside monitoring area
+                if not roi.is_inside(bbox):
                     continue
 
-                success = cv2.imwrite(str(OUTPUT_PLATE), plate_crop)
+                accepted_detections += 1
+
+                # 7. Crop plate from the original full frame
+                plate_crop = crop_plate(frame, bbox)
+
+                if plate_crop is None or plate_crop.size == 0:
+                    continue
+
+                # 8. Save the latest accepted plate
+                success = cv2.imwrite(
+                    str(OUTPUT_PLATE),
+                    plate_crop
+                )
 
                 if success:
-                    saved_count += 1
+                    saved_crops += 1
 
-                full_frame_detections.append({
+                # Keep accepted detection for video annotation
+                accepted_frame_detections.append({
                     "bbox": bbox,
                     "confidence": confidence
                 })
 
-                print("YOLO bbox:", detection["bbox"])
-                print("Full-frame bbox:", bbox)
-
-            # Draw detections and monitoring area
+            # 9. Draw accepted detections
             output_frame = detector.draw_detections(
                 frame.copy(),
-                full_frame_detections
+                accepted_frame_detections
             )
 
+            # Draw monitoring area
             output_frame = roi.draw_roi(output_frame)
 
+            # Display processing information
             cv2.putText(
                 output_frame,
                 f"Frame: {frame_count}/{video.total_frames}",
@@ -171,24 +136,28 @@ def main():
                 2
             )
 
+            # 10. Write annotated frame
             writer.write(output_frame)
 
             # Progress report
             if frame_count % 25 == 0:
                 print(
-                    f"Processed {frame_count}/{video.total_frames} | "
-                    f"Detections: {total_detections} | "
-                    f"Saved crops: {saved_count}"
+                    f"Processed: {frame_count}/{video.total_frames} | "
+                    f"YOLO detections: {total_detections} | "
+                    f"Accepted: {accepted_detections} | "
+                    f"Saved crops: {saved_crops}"
                 )
 
     finally:
         video.release()
         writer.release()
 
+    # 11. Final report
     print("\n========== PROCESSING COMPLETE ==========")
     print(f"Frames processed: {frame_count}")
-    print(f"Total detections: {total_detections}")
-    print(f"Plate crops saved: {saved_count}")
+    print(f"Total YOLO detections: {total_detections}")
+    print(f"Accepted detections: {accepted_detections}")
+    print(f"Saved plate crops: {saved_crops}")
     print(f"Latest plate: {OUTPUT_PLATE}")
     print(f"Annotated video: {OUTPUT_VIDEO}")
 
