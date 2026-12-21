@@ -41,16 +41,13 @@ def main():
     )
 
     # 2. Prepare output directories
-    OUTPUT_PLATE.parent.mkdir(parents=True, exist_ok=True)
+    LOGS_DIR = OUTPUT_PLATE.parent / "logs"
+    LOGS_DIR.mkdir(parents=True, exist_ok=True)
     OUTPUT_VIDEO.parent.mkdir(parents=True, exist_ok=True)
 
     print(f"Monitoring area: {MONITORING_AREA}")
-    print(f"Output plate: {OUTPUT_PLATE}")
+    print(f"Output directory: {OUTPUT_PLATE.parent}")
     print(f"Output video: {OUTPUT_VIDEO}")
-
-    # Remove previous plate image
-    if OUTPUT_PLATE.exists():
-        OUTPUT_PLATE.unlink()
 
     # 3. Initialize output video
     fourcc = cv2.VideoWriter_fourcc(*"mp4v")
@@ -69,9 +66,11 @@ def main():
     frame_count = 0
     total_detections = 0
     accepted_detections = 0
-    saved_crops = 0
     successful_ocr = 0
+    saved_vehicles = 0
 
+    logged_track_ids = set()
+    vehicle_number = 0
     last_plate_text = ""
 
     try:
@@ -86,69 +85,107 @@ def main():
 
             frame_count += 1
 
-            # 5. Detect plates on the COMPLETE frame
+            # 5. Detect and track plates on the COMPLETE frame
             detections = detector.detect(frame)
 
             total_detections += len(detections)
 
             accepted_frame_detections = []
 
+            roi_rejected = 0
+            missing_track_ids = 0
+
             for detection in detections:
 
                 bbox = detection["bbox"]
                 confidence = detection["confidence"]
+                track_id = detection["track_id"]
 
                 # 6. Accept only detections inside monitoring area
                 if not roi.is_inside(bbox):
+                    roi_rejected += 1
                     continue
+
+                if track_id is None:
+                    missing_track_ids += 1
 
                 accepted_detections += 1
 
-                # 7. Crop plate from the original full frame
+                accepted_frame_detections.append({
+                    "bbox": bbox,
+                    "confidence": confidence,
+                    "track_id": track_id
+                })
+
+                # A track ID is required for one-time logging
+                if track_id is None:
+                    continue
+
+                # Skip already logged tracks
+                if track_id in logged_track_ids:
+                    continue
+
+                # 7. Crop plate from original frame
                 plate_crop = crop_plate(frame, bbox)
 
                 if plate_crop is None or plate_crop.size == 0:
                     continue
 
-                # 8. Run OCR on the plate crop
+                # 8. Run OCR
                 ocr_result = ocr.recognize(plate_crop)
 
                 plate_text = ocr_result["text"]
                 plate_confidence = ocr_result["confidence"]
 
-                if plate_text:
-                    successful_ocr += 1
-                    last_plate_text = plate_text
+                if not plate_text:
+                    continue
 
-                # 9. Save the latest accepted plate
-                success = cv2.imwrite(
-                str(OUTPUT_PLATE),
-                plate_crop
-            )
+                successful_ocr += 1
+                last_plate_text = plate_text
 
-                if success:
-                    saved_crops += 1
+                # 9. Generate unique filenames
+                next_number = vehicle_number + 1
+                plate_filename = f"car_{next_number:03d}"
 
-                    # Save recognized text beside the plate image
-                    output_text = OUTPUT_PLATE.with_suffix(".txt")
+                image_path = LOGS_DIR / f"{plate_filename}.jpg"
+                text_path = LOGS_DIR / f"{plate_filename}.txt"
 
-                    output_text.write_text(
+                # Save plate image
+                image_saved = cv2.imwrite(
+                    str(image_path),
+                    plate_crop
+                )
+
+                if not image_saved:
+                    print(f"Could not save image: {image_path}")
+                    continue
+
+                # Save OCR text
+                try:
+                    text_path.write_text(
                         plate_text,
                         encoding="utf-8"
                     )
+                except OSError as error:
+                    image_path.unlink(missing_ok=True)
+                    print(f"Could not save text: {error}")
+                    continue
 
-                # Keep accepted detection for video annotation
-                accepted_frame_detections.append({
-                    "bbox": bbox,
-                    "confidence": confidence
-                })
+                # Mark track as logged only after both files are saved
+                vehicle_number = next_number
+                logged_track_ids.add(track_id)
+                saved_vehicles += 1
 
-                # Print OCR result for this detection
                 print(
-                    f"Frame {frame_count} | "
-                    f"Plate: {plate_text or 'Not recognized'} | "
-                    f"OCR confidence: {plate_confidence:.3f}"
+                    f"\nVEHICLE LOGGED"
+                    f"\nTrack ID: {track_id}"
+                    f"\nPlate: {plate_text}"
+                    f"\nOCR confidence: {plate_confidence:.3f}"
+                    f"\nImage: {image_path.name}"
+                    f"\nText: {text_path.name}\n"
                 )
+
+            
 
             # 10. Draw accepted detections
             output_frame = detector.draw_detections(
@@ -159,27 +196,6 @@ def main():
             # Draw monitoring area
             output_frame = roi.draw_roi(output_frame)
 
-            # Display processing information
-            cv2.putText(
-                output_frame,
-                f"Frame: {frame_count}/{video.total_frames}",
-                (20, 35),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.8,
-                (0, 255, 255),
-                2
-            )
-
-            cv2.putText(
-                output_frame,
-                f"Last plate: {last_plate_text or 'N/A'}",
-                (20, 70),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.7,
-                (0, 255, 0),
-                2
-            )
-
             # 11. Write annotated frame
             writer.write(output_frame)
 
@@ -189,8 +205,7 @@ def main():
                     f"Processed: {frame_count}/{video.total_frames} | "
                     f"YOLO detections: {total_detections} | "
                     f"Accepted: {accepted_detections} | "
-                    f"Saved crops: {saved_crops} | "
-                    f"Successful OCR: {successful_ocr}"
+                    f"Logged vehicles: {saved_vehicles}"
                 )
 
     finally:
@@ -202,10 +217,9 @@ def main():
     print(f"Frames processed: {frame_count}")
     print(f"Total YOLO detections: {total_detections}")
     print(f"Accepted detections: {accepted_detections}")
-    print(f"Saved plate crops: {saved_crops}")
     print(f"Successful OCR results: {successful_ocr}")
-    print(f"Last recognized plate: {last_plate_text}")
-    print(f"Latest plate: {OUTPUT_PLATE}")
+    print(f"Vehicles logged: {saved_vehicles}")
+    print(f"Output directory: {LOGS_DIR}")
     print(f"Annotated video: {OUTPUT_VIDEO}")
 
 
