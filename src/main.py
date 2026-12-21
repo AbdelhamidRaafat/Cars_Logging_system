@@ -84,6 +84,22 @@ def main():
             # Detect plates inside ROI only
             detections = detector.detect(roi_frame)
 
+            debug_roi = roi_frame.copy()
+
+            for detection in detections:
+                rx1, ry1, rx2, ry2 = detection["bbox"]
+
+                cv2.rectangle(
+                    debug_roi,
+                    (rx1, ry1),
+                    (rx2, ry2),
+                    (0, 255, 0),
+                    2
+                )
+
+            debug_path = PROJECT_ROOT / "debug_roi.jpg"
+            cv2.imwrite(str(debug_path), debug_roi)
+
             total_detections += len(detections)
 
             full_frame_detections = []
