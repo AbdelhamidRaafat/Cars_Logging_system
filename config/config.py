@@ -5,7 +5,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 # Input files
-VIDEO_PATH = PROJECT_ROOT / "data" / "videos" / "test_video.avi"
+VIDEO_PATH = PROJECT_ROOT / "data" / "videos" / "test_video.mp4"
 MODEL_PATH = PROJECT_ROOT / "models" / "license_plate_detector.pt"
 
 # Output files
