@@ -7,7 +7,6 @@ venv/
 *.pth
 *.onnx
 data/videos/
-data/captures/
 fine_tuning/data/
 runs/
 wandb/
