@@ -1,4 +1,3 @@
-
 from ultralytics import YOLO
 
 
@@ -7,35 +6,36 @@ class PlateDetector:
         self,
         model_path,
         confidence=0.40,
-        tracker="bytetrack.yaml"
+        tracker="bytetrack.yaml",
+        device="cpu"
     ):
         self.model = YOLO(model_path)
         self.confidence = confidence
         self.tracker = tracker
+        self.device = device
 
         print("License plate detector loaded successfully!")
         print(f"Tracker: {self.tracker}")
+        print(f"Device: {self.device}")
 
     def detect(self, frame):
-        # Track consecutive frames and preserve IDs
         results = self.model.track(
             source=frame,
             conf=self.confidence,
             tracker=self.tracker,
             persist=True,
+            device=self.device,
             verbose=False
         )
 
         detections = []
 
         for result in results:
-
             boxes = result.boxes
 
             if boxes is None:
                 continue
 
-            # IDs may be unavailable for some detections
             track_ids = (
                 boxes.id.int().cpu().tolist()
                 if boxes.id is not None
@@ -43,7 +43,6 @@ class PlateDetector:
             )
 
             for box, track_id in zip(boxes, track_ids):
-
                 x1, y1, x2, y2 = box.xyxy[0].cpu().tolist()
                 confidence = float(box.conf[0])
 
